@@ -21,19 +21,11 @@ def solve(str):
                 return value
     raise RuntimeError("No valid substring found")
 
-examples = [
-    "rgbrgbrgbr",
-    "?rv",
-    "o??v???y",
-    "??bg?v??",
-    "??b?????",
-    "???",
-]
-
-#strings = examples
-
 input_path = Path(__file__).with_name("input.txt")
 strings = input_path.read_text().splitlines()
 
 result = sum(len(solve(str)) for str in strings)
 print(result)
+
+result2 = len(solve("".join(strings)))
+print(result2)
