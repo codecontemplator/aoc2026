@@ -1,7 +1,7 @@
 from pathlib import Path
-
 from lark import Lark
 from lark.visitors import Interpreter
+import operator
 
 grammar = """
     assignment: "acc" "=" expr
@@ -25,15 +25,10 @@ grammar = """
 
 parser = Lark(grammar, start="assignment", parser="lalr")
 
-
-# print(tree.pretty())
-
-import operator
-
 class D11Interpreter(Interpreter):
-    def __init__(self, acc=0):
+    def __init__(self, acc_value=0):
         super().__init__()
-        self.acc_value = acc
+        self.acc_value = acc_value
 
     def assignment(self, tree):
         self.acc_value = self.visit(tree.children[0])
@@ -45,7 +40,19 @@ class D11Interpreter(Interpreter):
     def integer(self, tree):
         return int(tree.children[0])
 
-    def binary(self, tree, op):
+    def plus(self, tree):
+        return self._binary(tree, operator.add)
+
+    def minus(self, tree):
+        return self._binary(tree, operator.sub)
+
+    def lt(self, tree):
+        return self._binary(tree, operator.lt)
+
+    def gt(self, tree):
+        return self._binary(tree, operator.gt)
+
+    def _binary(self, tree, op):
         left, right, *cond = tree.children
 
         if cond and not self.visit(cond[0]):
@@ -53,23 +60,10 @@ class D11Interpreter(Interpreter):
 
         return op(self.visit(left), self.visit(right))
 
-    def plus(self, tree):
-        return self.binary(tree, operator.add)
-
-    def minus(self, tree):
-        return self.binary(tree, operator.sub)
-
-    def lt(self, tree):
-        return self.binary(tree, operator.lt)
-
-    def gt(self, tree):
-        return self.binary(tree, operator.gt)
-    
 input_path = Path(__file__).with_name("input.txt")
 lines = input_path.read_text().splitlines()
 
-interpreter = D11Interpreter()
-interpreter.acc_value = 2026
+interpreter = D11Interpreter(acc_value = 2026)
 
 for line in lines:
     tree = parser.parse(line)
