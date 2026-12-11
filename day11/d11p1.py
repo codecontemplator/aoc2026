@@ -1,7 +1,8 @@
+import operator
 from pathlib import Path
+
 from lark import Lark
 from lark.visitors import Interpreter
-import operator
 
 grammar = """
     assignment: "acc" "=" expr
