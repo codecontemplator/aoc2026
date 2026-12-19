@@ -37,13 +37,10 @@ def partition(intervals, condition):
     left, right = [], []
 
     for start, stop, count in intervals:
-        if stop <= cut:
-            left.append((start, stop, count))
-        elif start >= cut:
-            right.append((start, stop, count))
-        else:
-            left.append((start, cut, count))
-            right.append((cut, stop, count))
+        if start < cut:
+            left.append((start, min(stop, cut), count))
+        if stop > cut:
+            right.append((max(start, cut), stop, count))
 
     return (right, left) if op == '<' else (left, right)
                 
@@ -101,5 +98,8 @@ for line in lines:
     a, b, condition = parse(line)
     intervals = transform(intervals, a, b, condition)
 
+print(len(intervals))
+print(intervals)
 print(multiplicity(intervals, 2026))
 
+#196886279602930
