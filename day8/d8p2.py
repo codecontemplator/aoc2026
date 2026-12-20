@@ -17,15 +17,12 @@ def L(n):
     return s + n * (n + 1) // 2
 
 
-def ancestor(p):
-    n = step(p)
-    return L(n) - p + n
-
-
 def char_at(p):
-    while p > s:
-        p = ancestor(p)
-    return seed[p - 1]
+    if p <= s:
+        return seed[p - 1]
+
+    n = step(p)
+    return char_at(L(n) - p + n)
 
 
 print("".join(char_at(p) for p in range(start, start + length)))
