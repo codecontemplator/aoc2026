@@ -1,12 +1,8 @@
-
-
 from pathlib import Path
-
 
 input_path = Path(__file__).with_name("input.txt")
 program = input_path.read_text().strip()
 #program = "obbvb"
-
 waypoints = "roygbv"
 
 totalsteps = 0
