@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
 from collections import defaultdict, Counter
+from math import comb
 
 class State(Enum):
     UNKNOWN = auto()
@@ -50,7 +51,7 @@ class Cell:
                 edge.set_state(new_state)
 
         return True
-
+        
 N, E, S, W = Direction
 
 connections = {
@@ -117,53 +118,6 @@ def deduce(cells):
     while deduce_step(cells):
         pass
 
-costs = {'#': 0, '|': 2, '-': 3, 'F': 5, '7': 7, 'L': 11, 'J': 13}
-shape_cost = {
-    frozenset(directions): costs[symbol]
-    for symbol, directions in connections.items()
-}
-
-def cost(x, y, cell):
-    required_directions = frozenset(
-        direction
-        for direction, edge in cell.edges.items()
-        if edge.state == State.REQUIRED
-    )
-
-    return shape_cost.get(required_directions, 0) * (1 + y + 1000 * x)
-
-input_path = Path(__file__).with_name("input.txt")
-lines = input_path.read_text().splitlines()    
-cells = init_graph(lines)
-
-deduce(cells)
-
-total_cost = sum(
-    cost(x, y, cell)
-    for (x, y), cell in cells.items()
-)
-
-print(total_cost)
-
-undetermined = sum(
-    any(edge.state == State.UNKNOWN for edge in cell.edges.values())
-    for cell in cells.values()
-)
-
-print(f"Undetermined cells: {undetermined} / {len(cells)}")
-
-distribution = Counter(
-    sum(edge.state == State.UNKNOWN for edge in cell.edges.values())
-    for cell in cells.values()
-)
-
-print(distribution)
-
-import matplotlib
-matplotlib.use('Agg')
-
-import matplotlib.pyplot as plt
-from matplotlib.collections import LineCollection
 
 def find_components(cells, state):
     visited = set()
@@ -198,243 +152,94 @@ def find_components(cells, state):
 
     return components
 
-def visualize(cells, lines):
-    height = len(lines)
-    width = len(lines[0])
-
-    required = []
-    unknown = []
-    undetermined = []
-    blockers = []
-
-    for (x, y), cell in cells.items():
-        if lines[y][x] == '#':
-            blockers.append((x, y))
-            continue
-
-        if any(edge.state == State.UNKNOWN
-               for edge in cell.edges.values()):
-            undetermined.append((x, y))
-
-        # Each edge should only be drawn once
-        for direction in (E, S):
-            edge = cell.edges[direction]
-            dx, dy = direction.value
-            segment = [(x, y), (x + dx, y + dy)]
-
-            match edge.state:
-                case State.REQUIRED:
-                    required.append(segment)
-                case State.UNKNOWN:
-                    unknown.append(segment)
-
-    fig, ax = plt.subplots(figsize=(16, 16))
-
-    ax.add_collection(LineCollection(
-        unknown,
-        colors='lightgray',
-        linewidths=1,
-        zorder=1
-    ))
-
-    ax.add_collection(LineCollection(
-        required,
-        colors='royalblue',
-        linewidths=1.5,
-        zorder=2
-    ))
-
-    if undetermined:
-        ax.scatter(
-            *zip(*undetermined),
-            color='crimson',
-            s=8,
-            zorder=3
-        )
-
-    if blockers:
-        ax.scatter(
-            *zip(*blockers),
-            color='black',
-            marker='s',
-            s=12,
-            zorder=4
-        )
-
-    ax.set_xlim(-1, width)
-    ax.set_ylim(height, -1)
-    ax.set_aspect('equal')
-    ax.axis('off')
-
-    plt.tight_layout()
-    plt.savefig('graph.png', dpi=300, bbox_inches='tight')
-    plt.close(fig)
-
-import matplotlib
-matplotlib.use('Agg')
-
-import matplotlib.pyplot as plt
-from matplotlib.collections import LineCollection
-from colorsys import hsv_to_rgb
-
-
-def visualize_components(cells, lines, state, filename):
-    height = len(lines)
-    width = len(lines[0])
-
-    components = find_components(cells, state)
-
-    segments = []
-    colors = []
-    endpoints = []
-    blockers = []
-
-    for i, component in enumerate(components):
-        # Golden ratio for distributing hues
-        hue = (i * 0.618033988749895) % 1
-        color = hsv_to_rgb(hue, 0.75, 1.0)
-
-        for x, y in component:
-            cell = cells[x, y]
-
-            degree = sum(
-                edge.state == state
-                for edge in cell.edges.values()
-            )
-
-            if degree == 1:
-                endpoints.append((x, y))
-
-            for direction in (E, S):
-                edge = cell.edges[direction]
-
-                if edge.state == state:
-                    dx, dy = direction.value
-                    segments.append([
-                        (x, y),
-                        (x + dx, y + dy)
-                    ])
-                    colors.append(color)
-
-    blockers = [
-        (x, y)
-        for x, y in cells
-        if lines[y][x] == '#'
+def find_endpoints(cells, component):
+    return [
+        pos
+        for pos in component
+        if sum(
+            edge.state == State.REQUIRED
+            for edge in cells[pos].edges.values()
+        ) == 1
     ]
 
-    background = '#10141c'
+def direction_between(a, b):
+    x1, y1 = a
+    x2, y2 = b
 
-    fig, ax = plt.subplots(figsize=(20, 20))
-    fig.patch.set_facecolor(background)
-    ax.set_facecolor(background)
+    dx = x2 - x1
+    dy = y2 - y1
 
-    ax.add_collection(LineCollection(
-        segments,
-        colors=colors,
-        linewidths=1.8,
-        capstyle='round'
-    ))
+    if abs(dx) + abs(dy) == 1:
+        return Direction((dx, dy))
 
-    if endpoints:
-        ax.scatter(
-            *zip(*endpoints),
-            color='white',
-            s=8,
-            zorder=3
-        )
+    return None
 
-    if blockers:
-        ax.scatter(
-            *zip(*blockers),
-            color='#555555',
-            marker='s',
-            s=12,
-            zorder=4
-        )
+def deduce_cycles(cells, trace_count) -> bool:
+    components = find_components(cells, State.REQUIRED)
+    updated = False
 
-    ax.set_xlim(-1, width)
-    ax.set_ylim(height, -1)
-    ax.set_aspect('equal')
-    ax.axis('off')
+    for component in components:
+        if len(component) == trace_count:
+            continue
 
-    plt.tight_layout()
-    plt.savefig(filename, dpi=300, bbox_inches='tight')
-    plt.close(fig)
+        a, b = find_endpoints(cells, component)
+        direction = direction_between(a, b)
 
-# visualize(cells, lines)
+        if direction is None:
+            continue
 
-# visualize_components(
-#     cells, lines, State.REQUIRED, 'required.png'
-# )
+        edge = cells[a].edges[direction]
 
-# visualize_components(
-#     cells, lines, State.UNKNOWN, 'unknown.png'
-# )
+        if edge.state == State.UNKNOWN:
+            updated |= edge.set_state(State.FORBIDDEN)
 
-# for state in (State.REQUIRED, State.UNKNOWN):
-#     components = find_components(cells, state)
-#     sizes = [len(c) for c in components]
+    return updated
 
-#     print(state.name)
-#     print(f"  Components: {len(sizes)}")
-#     if sizes:
-#         print(f"  Largest:    {max(sizes)}")
-#         print(f"  Average:    {sum(sizes)/len(sizes):.2f}")
-#         print(f"  Top 10:     {sorted(sizes, reverse=True)[:10]}")
-
-from math import comb
-
-endpoints = {
-    pos
-    for pos, cell in cells.items()
-    if sum(
-        edge.state == State.REQUIRED
-        for edge in cell.edges.values()
-    ) == 1
+costs = {'#': 0, '|': 2, '-': 3, 'F': 5, '7': 7, 'L': 11, 'J': 13}
+shape_cost = {
+    frozenset(directions): costs[symbol]
+    for symbol, directions in connections.items()
 }
 
-components = find_components(cells, State.UNKNOWN)
 
-counts = [
-    len(component & endpoints)
-    for component in components
-]
+def cost(x, y, cell):
+    required_directions = frozenset(
+        direction
+        for direction, edge in cell.edges.items()
+        if edge.state == State.REQUIRED
+    )
 
-print(Counter(counts))
-print("Candidate pairs:", sum(comb(n, 2) for n in counts))
+    return shape_cost.get(required_directions, 0) * (1 + y + 1000 * x)
+
+def print_stats(cells):
+    undetermined = sum(
+        any(edge.state == State.UNKNOWN for edge in cell.edges.values())
+        for cell in cells.values()
+    )
+
+    components = find_components(cells, State.REQUIRED)
+
+    print(
+        f"Undetermined: {undetermined:5}, "
+        f"Components: {len(components):4}, "
+        f"Largest: {max(map(len, components)):5}"
+    )
+
+input_path = Path(__file__).with_name("input.txt")
+lines = input_path.read_text().splitlines()    
+cells = init_graph(lines)
+
+deduce(cells)
+trace_count = sum(c != '#' for line in lines for c in line)
+print_stats(cells)
+while deduce_cycles(cells, trace_count):
+    deduce(cells)
+    print_stats(cells)
 
 
-def find_paths(cells, start, endpoints):
-    visited = set()
-    path = []
-
-    def dfs(pos):
-        visited.add(pos)
-        path.append(pos)
-
-        if pos != start and pos in endpoints:
-            yield path.copy()
-        else:
-            x, y = pos
-
-            for direction, edge in cells[pos].edges.items():
-                if edge.state != State.UNKNOWN:
-                    continue
-
-                dx, dy = direction.value
-                neighbour = (x + dx, y + dy)
-
-                if neighbour not in visited:
-                    yield from dfs(neighbour)
-
-        path.pop()
-        visited.remove(pos)
-
-    yield from dfs(start)
-
-distribution = Counter(
-    sum(1 for _ in find_paths(cells, p, endpoints))
-    for p in endpoints
+total_cost = sum(
+    cost(x, y, cell)
+    for (x, y), cell in cells.items()
 )
 
-print(distribution)
+print(total_cost)
