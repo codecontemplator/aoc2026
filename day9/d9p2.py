@@ -4,6 +4,7 @@ from pathlib import Path
 from collections import defaultdict, Counter
 from math import comb
 
+
 class State(Enum):
     UNKNOWN = auto()
     REQUIRED = auto()
@@ -14,6 +15,23 @@ class Direction(Enum):
     EAST  = (1, 0)
     SOUTH = (0, 1)
     WEST  = (-1, 0)
+
+N, E, S, W = Direction
+
+connections = {
+    '#': set(),
+    '|': {N, S},
+    '-': {E, W},
+    'F': {S, E},
+    '7': {S, W},
+    'L': {N, E},
+    'J': {N, W},
+}
+costs = {'#': 0, '|': 2, '-': 3, 'F': 5, '7': 7, 'L': 11, 'J': 13}
+shape_cost = {
+    frozenset(directions): costs[symbol]
+    for symbol, directions in connections.items()
+}
 
 @dataclass
 class Edge:
@@ -32,6 +50,15 @@ class Edge:
 @dataclass
 class Cell:
     edges: dict[Direction, Edge]
+
+    @property
+    def cost(self) -> int:
+        directions = frozenset(
+            d for d, edge in self.edges.items()
+            if edge.state == State.REQUIRED
+        )
+
+        return shape_cost.get(directions, 0)
 
     def deduce(self) -> bool:
         counts = Counter(edge.state for edge in self.edges.values())
@@ -56,22 +83,10 @@ Position = tuple[int, int]
 Graph = dict[Position, Cell]
 Component = set[Position]
         
-N, E, S, W = Direction
-
-connections = {
-    '#': set(),
-    '|': {N, S},
-    '-': {E, W},
-    'F': {S, E},
-    '7': {S, W},
-    'L': {N, E},
-    'J': {N, W},
-}
 
 def init_graph(lines: list[str]) -> dict[tuple[int, int], Cell]:
     width = len(lines[0])
     height = len(lines)    
-    print(width, height)
     edges = defaultdict(Edge)
 
     def edge_key(x, y, direction):
@@ -112,16 +127,13 @@ def init_graph(lines: list[str]) -> dict[tuple[int, int], Cell]:
     
     return cells
 
-def deduce(cells: Graph):
-    def deduce_step(cells) -> bool:
-        updated = False
-        for cell in cells.values():
-            updated |= cell.deduce()
-        return updated
+def deduce_local(cells: Graph) -> bool:
+    updated = False
 
-    while deduce_step(cells):
-        pass
+    for cell in cells.values():
+        updated |= cell.deduce()
 
+    return updated
 
 def find_components(cells: Graph, state: State) -> list[Component]:
     visited = set()
@@ -156,94 +168,38 @@ def find_components(cells: Graph, state: State) -> list[Component]:
 
     return components
 
-def find_endpoints(cells: Graph, component: Component):
-    return [
-        pos
-        for pos in component
-        if sum(
-            edge.state == State.REQUIRED
-            for edge in cells[pos].edges.values()
-        ) == 1
-    ]
-
-def direction_between(a: Position, b: Position):
-    x1, y1 = a
-    x2, y2 = b
-
-    dx = x2 - x1
-    dy = y2 - y1
-
-    if abs(dx) + abs(dy) == 1:
-        return Direction((dx, dy))
-
-    return None
-
 def deduce_cycles(cells: Graph, trace_count: int) -> bool:
-    components = find_components(cells, State.REQUIRED)
     updated = False
 
-    for component in components:
+    for component in find_components(cells, State.REQUIRED):
         if len(component) == trace_count:
             continue
 
-        a, b = find_endpoints(cells, component)
-        direction = direction_between(a, b)
+        for x, y in component:
+            for direction, edge in cells[x, y].edges.items():
+                if edge.state != State.UNKNOWN:
+                    continue
 
-        if direction is None:
-            continue
+                dx, dy = direction.value
 
-        edge = cells[a].edges[direction]
-
-        if edge.state == State.UNKNOWN:
-            updated |= edge.set_state(State.FORBIDDEN)
+                if (x + dx, y + dy) in component:
+                    updated |= edge.set_state(State.FORBIDDEN)
 
     return updated
 
-costs = {'#': 0, '|': 2, '-': 3, 'F': 5, '7': 7, 'L': 11, 'J': 13}
-shape_cost = {
-    frozenset(directions): costs[symbol]
-    for symbol, directions in connections.items()
-}
-
-
-def cost(x, y, cell):
-    required_directions = frozenset(
-        direction
-        for direction, edge in cell.edges.items()
-        if edge.state == State.REQUIRED
-    )
-
-    return shape_cost.get(required_directions, 0) * (1 + y + 1000 * x)
-
-def print_stats(cells):
-    undetermined = sum(
-        any(edge.state == State.UNKNOWN for edge in cell.edges.values())
-        for cell in cells.values()
-    )
-
-    components = find_components(cells, State.REQUIRED)
-
-    print(
-        f"Undetermined: {undetermined:5}, "
-        f"Components: {len(components):4}, "
-        f"Largest: {max(map(len, components)):5}"
-    )
-
 input_path = Path(__file__).with_name("input.txt")
 lines = input_path.read_text().splitlines()    
+
+
 cells = init_graph(lines)
-
-deduce(cells)
 trace_count = sum(c != '#' for line in lines for c in line)
-print_stats(cells)
-while deduce_cycles(cells, trace_count):
-    deduce(cells)
-    print_stats(cells)
 
+while deduce_local(cells) or deduce_cycles(cells, trace_count):
+    pass
 
 total_cost = sum(
-    cost(x, y, cell)
-    for (x, y), cell in cells.items()
+    cell.cost * (1 + y + 1000 * x)
+    for  (x, y), cell in cells.items()
 )
 
 print(total_cost)
