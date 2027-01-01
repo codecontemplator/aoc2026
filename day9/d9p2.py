@@ -3,6 +3,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
+from typing import ClassVar
 
 Position = tuple[int, int]
 Component = set[Position]
@@ -31,12 +32,8 @@ connections = {
     'L': {N, E},
     'J': {N, W},
 }
-costs = {'#': 0, '|': 2, '-': 3, 'F': 5, '7': 7, 'L': 11, 'J': 13}
-shape_cost = {
-    frozenset(directions): costs[symbol]
-    for symbol, directions in connections.items()
-}
 
+costs = {'#': 0, '|': 2, '-': 3, 'F': 5, '7': 7, 'L': 11, 'J': 13}
 
 @dataclass
 class Edge:
@@ -56,6 +53,11 @@ class Cell:
     pos: Position
     edges: dict[Direction, Edge]
 
+    _shape_cost = {
+        frozenset(directions): costs[symbol]
+        for symbol, directions in connections.items()
+    }
+
     def neighbours(self) -> Iterator[tuple[Position, Edge]]:
         """Include positions outside the board for boundary edges."""
         x, y = self.pos
@@ -70,7 +72,7 @@ class Cell:
             d for d, edge in self.edges.items()
             if edge.state == State.REQUIRED
         )
-        return shape_cost.get(directions, 0) * (1 + y + 1000 * x)
+        return self._shape_cost.get(directions, 0) * (1 + y + 1000 * x)
 
     def deduce(self) -> bool:
         counts = Counter(edge.state for edge in self.edges.values())
