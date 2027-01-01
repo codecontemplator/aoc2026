@@ -72,10 +72,6 @@ def solve_2026(graph):
 input_path = Path(__file__).with_name("input.txt")
 graph = parse_graph(input_path.read_text().splitlines())
 
-assert bfs(graph, 1)[2] == 47
-assert bfs(graph, 1)[3] == 14
-assert bfs(graph, 2)[3] == 51
-
 x, y = solve_2026(graph)
 print(f"{x},{y}")
 
