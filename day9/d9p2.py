@@ -51,6 +51,10 @@ class Cell:
                 edge.set_state(new_state)
 
         return True
+
+Position = tuple[int, int]
+Graph = dict[Position, Cell]
+Component = set[Position]
         
 N, E, S, W = Direction
 
@@ -108,7 +112,7 @@ def init_graph(lines: list[str]) -> dict[tuple[int, int], Cell]:
     
     return cells
 
-def deduce(cells):
+def deduce(cells: Graph):
     def deduce_step(cells) -> bool:
         updated = False
         for cell in cells.values():
@@ -119,7 +123,7 @@ def deduce(cells):
         pass
 
 
-def find_components(cells, state):
+def find_components(cells: Graph, state: State) -> list[Component]:
     visited = set()
     components = []
 
@@ -152,7 +156,7 @@ def find_components(cells, state):
 
     return components
 
-def find_endpoints(cells, component):
+def find_endpoints(cells: Graph, component: Component):
     return [
         pos
         for pos in component
@@ -162,7 +166,7 @@ def find_endpoints(cells, component):
         ) == 1
     ]
 
-def direction_between(a, b):
+def direction_between(a: Position, b: Position):
     x1, y1 = a
     x2, y2 = b
 
@@ -174,7 +178,7 @@ def direction_between(a, b):
 
     return None
 
-def deduce_cycles(cells, trace_count) -> bool:
+def deduce_cycles(cells: Graph, trace_count: int) -> bool:
     components = find_components(cells, State.REQUIRED)
     updated = False
 
