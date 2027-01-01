@@ -1,20 +1,24 @@
+from collections import Counter, defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
-from collections import defaultdict, Counter
-from math import comb
 
+Position = tuple[int, int]
+Component = set[Position]
 
 class State(Enum):
     UNKNOWN = auto()
     REQUIRED = auto()
     FORBIDDEN = auto()
 
+
 class Direction(Enum):
     NORTH = (0, -1)
-    EAST  = (1, 0)
+    EAST = (1, 0)
     SOUTH = (0, 1)
-    WEST  = (-1, 0)
+    WEST = (-1, 0)
+
 
 N, E, S, W = Direction
 
@@ -33,6 +37,7 @@ shape_cost = {
     for symbol, directions in connections.items()
 }
 
+
 @dataclass
 class Edge:
     state: State = State.UNKNOWN
@@ -40,29 +45,35 @@ class Edge:
     def set_state(self, state: State) -> bool:
         if self.state == state:
             return False
-
         if self.state != State.UNKNOWN:
             raise ValueError("Conflicting edge states")
-
         self.state = state
         return True
-        
+
+
 @dataclass
 class Cell:
+    pos: Position
     edges: dict[Direction, Edge]
+
+    def neighbours(self) -> Iterator[tuple[Position, Edge]]:
+        """Include positions outside the board for boundary edges."""
+        x, y = self.pos
+        for direction, edge in self.edges.items():
+            dx, dy = direction.value
+            yield (x + dx, y + dy), edge
 
     @property
     def cost(self) -> int:
+        x, y = self.pos
         directions = frozenset(
             d for d, edge in self.edges.items()
             if edge.state == State.REQUIRED
         )
-
-        return shape_cost.get(directions, 0)
+        return shape_cost.get(directions, 0) * (1 + y + 1000 * x)
 
     def deduce(self) -> bool:
         counts = Counter(edge.state for edge in self.edges.values())
-
         if not counts[State.UNKNOWN]:
             return False
 
@@ -72,134 +83,108 @@ class Cell:
             new_state = State.FORBIDDEN
         else:
             return False
-                
+
         for edge in self.edges.values():
             if edge.state == State.UNKNOWN:
                 edge.set_state(new_state)
-
         return True
 
-Position = tuple[int, int]
-Graph = dict[Position, Cell]
-Component = set[Position]
-        
 
-def init_graph(lines: list[str]) -> dict[tuple[int, int], Cell]:
-    width = len(lines[0])
-    height = len(lines)    
+Graph = dict[Position, Cell]
+
+
+def init_graph(lines: list[str]) -> Graph:
     edges = defaultdict(Edge)
 
-    def edge_key(x, y, direction):
+    def edge_key(x: int, y: int, direction: Direction) -> tuple[int, int, Direction]:
         match direction:
             case Direction.NORTH:
-                return (x, y - 1, Direction.SOUTH)
+                return x, y - 1, S
             case Direction.WEST:
-                return (x - 1, y, Direction.EAST)
+                return x - 1, y, E
             case _:
-                return (x, y, direction)
+                return x, y, direction
 
-    cells = {
-        (x, y): Cell({
-            d: edges[edge_key(x, y, d)]
-            for d in Direction
-        })
-        for y in range(height)
-        for x in range(width)
-    }
+    cells: Graph = {}
+    for y, row in enumerate(lines):
+        for x in range(len(row)):
+            pos = (x, y)
+            cells[pos] = Cell(pos, {d: edges[edge_key(x, y, d)] for d in Direction})
 
-    for (x,y), cell in cells.items():
-        for direction, edge in cell.edges.items():
-            dx, dy = direction.value
-            if (x + dx, y + dy) not in cells:
+    for cell in cells.values():
+        for neighbour, edge in cell.neighbours():
+            if neighbour not in cells:
                 edge.set_state(State.FORBIDDEN)
 
+        x, y = cell.pos
         symbol = lines[y][x]
         if symbol == '.':
             continue
 
         for direction, edge in cell.edges.items():
-            state = (
-                State.REQUIRED
-                if direction in connections[symbol]
-                else State.FORBIDDEN
-            )
+            state = State.REQUIRED if direction in connections[symbol] else State.FORBIDDEN
             edge.set_state(state)
-    
+
     return cells
+
 
 def deduce_local(cells: Graph) -> bool:
     updated = False
-
     for cell in cells.values():
         updated |= cell.deduce()
-
     return updated
 
+
 def find_components(cells: Graph, state: State) -> list[Component]:
-    visited = set()
+    visited: set[Position] = set()
     components = []
 
-    for pos, cell in cells.items():
-        if pos in visited:
+    for start in cells:
+        if start in visited:
             continue
 
-        if not any(edge.state == state for edge in cell.edges.values()):
-            continue
-
-        component = set()
-        stack = [pos]
-
+        component: Component = set()
+        stack = [start]
         while stack:
             pos = stack.pop()
-
             if pos in visited:
                 continue
 
             visited.add(pos)
             component.add(pos)
+            for neighbour, edge in cells[pos].neighbours():
+                if edge.state == state and neighbour in cells:
+                    stack.append(neighbour)
 
-            x, y = pos
-            for direction, edge in cells[pos].edges.items():
-                if edge.state == state:
-                    dx, dy = direction.value
-                    stack.append((x + dx, y + dy))
-
-        components.append(component)
+        if len(component) > 1:
+            components.append(component)
 
     return components
 
+
 def deduce_cycles(cells: Graph, trace_count: int) -> bool:
     updated = False
-
     for component in find_components(cells, State.REQUIRED):
         if len(component) == trace_count:
             continue
 
-        for x, y in component:
-            for direction, edge in cells[x, y].edges.items():
-                if edge.state != State.UNKNOWN:
-                    continue
-
-                dx, dy = direction.value
-
-                if (x + dx, y + dy) in component:
+        for pos in component:
+            for neighbour, edge in cells[pos].neighbours():
+                if edge.state == State.UNKNOWN and neighbour in component:
                     updated |= edge.set_state(State.FORBIDDEN)
 
     return updated
 
+
+def solve(lines: list[str]) -> int:
+    cells = init_graph(lines)
+    trace_count = sum(c != '#' for line in lines for c in line)
+
+    while deduce_local(cells) or deduce_cycles(cells, trace_count):
+        pass
+
+    return sum(cell.cost for cell in cells.values())
+
+
 input_path = Path(__file__).with_name("input.txt")
-lines = input_path.read_text().splitlines()    
-
-
-cells = init_graph(lines)
-trace_count = sum(c != '#' for line in lines for c in line)
-
-while deduce_local(cells) or deduce_cycles(cells, trace_count):
-    pass
-
-total_cost = sum(
-    cell.cost * (1 + y + 1000 * x)
-    for  (x, y), cell in cells.items()
-)
-
-print(total_cost)
+print(solve(input_path.read_text().splitlines()))
